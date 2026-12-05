@@ -10,4 +10,4 @@ float:
       M16:
         arg_groups: [{M: 16, efC: 128}]
         args: {}
-        query_args: [[10, 20, 40, 80, 120, 200, 400]]
+        query_args: [[50, 64, 100, 128, 200, 400]]
