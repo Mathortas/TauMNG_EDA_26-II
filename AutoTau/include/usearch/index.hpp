@@ -100,7 +100,11 @@
 #include <stdexcept> // `std::runtime_exception`
 #include <thread>    // `std::thread`
 #include <utility>   // `std::pair`
-#include <vector>    //  Los margenes xd
+/*********************
+ Para guardar los margenes de los nodos solamente :v
+*********************/
+#include <vector>    //
+/*****************************/
 
 // Helper macros for concatenation and stringification
 #define usearch_concat_helper_m(a, b) a##b
@@ -1615,9 +1619,12 @@ struct index_config_t {
     /// Defaults to double of the other levels, so 64 in FAISS and 32 in hnswlib.
     /// > It is called `M0` in the paper.
     std::size_t connectivity_base = default_connectivity() * 2;
-    /* Parametros para Tau AUTOMATICO */ //QS
+    /*********************
+     Parametross: K del KSampler y aristas de rescate
+    *********************/
     std::size_t EntradasDeK = 16;
     std::size_t Rescate = 8;
+    /*****************************/
 
     inline index_config_t() = default;
     inline index_config_t(std::size_t c, std::size_t cb = 0) noexcept : connectivity(c), connectivity_base(cb) {}
@@ -2563,8 +2570,11 @@ class index_gt {
     /// @brief  The slot in which the only node of the top-level graph is stored.
     std::size_t entry_slot_{};
 
-    /* Los margenes en vez de 3Tau */ //QS
+    /*********************
+     No tiene mas explicacion 
+    *********************/
     std::vector<float> MargenNodos; 
+    /*****************************/
 
     using nodes_allocator_t = typename dynamic_allocator_traits_t::template rebind_alloc<node_t>;
 
@@ -2931,7 +2941,11 @@ class index_gt {
 
         limits_ = limits;
         nodes_capacity_ = limits.members;
-        MargenNodos.resize(limits.members, 0.f); //QS
+        /*********************
+         Que no exceda de 1 margen p/ nodito
+        *********************/
+        MargenNodos.resize(limits.members, 0.f);
+        /*****************************/
         nodes_ = std::move(new_nodes);
         contexts_ = std::move(new_contexts);
         nodes_mutexes_ = std::move(new_mutexes);
@@ -3261,20 +3275,24 @@ class index_gt {
         result.visited_members = context.iteration_cycles;
 
         // Go down the level, tracking only the closest match
-        compressed_slot_t closest_slot = /*search_for_one_( //
-            value, metric, prefetch,                      //
-            entry_slot_copy, max_level_copy, new_target_level, context);*/
-
-            /* Cambiar por el KSampler */ //QS
-            KSampler(value,metric,old_size,context);
+        
+        /*********************
+        add: Pasarle KSampler en vez de search_for_one_
+        *********************/
+        compressed_slot_t closest_slot = KSampler(value,metric,old_size,context);
+        /*****************************/
 
         // From `new_target_level` down - perform proper extensive search
         for (level_t level = (std::min)(new_target_level, max_level_copy); level >= 0; --level) {
             // TODO: Handle out of memory conditions
             search_to_insert_(value, metric, prefetch, closest_slot, level, config.expansion, context);
+            /*********************
+             Asignar el margen con la funcion de desviacion
+            *********************/
             MargenNodos[new_slot] = static_cast<float>(DesviacionStandar(top));
+            /*****************************/
             candidates_view_t closest_view;
-            { //QS
+            {
                 node_lock_t new_lock = node_lock_(new_slot);
                 neighbors_(new_node, level).clear();
                 closest_view = form_links_to_closest_(metric, new_slot, level, context);
@@ -3480,10 +3498,12 @@ class index_gt {
             if (!top.reserve(expansion))
                 return result.failed("Out of memory!");
 
-            //De nuevo cambiar por el KSampler //QS
-            compressed_slot_t closest_slot = /*search_for_one_(
-                query, metric, prefetch, static_cast<compressed_slot_t>(entry_slot_), max_level_, 0, context);*/
+            /*********************
+            search: KSampler en vez de search_for_one_
+            *********************/
+            compressed_slot_t closest_slot = 
                 KSampler(query,metric,nodes_count_.load(std::memory_order_relaxed), context);
+            /*****************************/
 
             // For bottom layer we need a more optimized procedure
             if (!search_to_find_in_base_(query, metric, predicate, prefetch, closest_slot, expansion, context))
@@ -4313,11 +4333,15 @@ class index_gt {
         top_candidates_t& top = context.top_candidates;
         usearch_assert_m(top.size() || !require_non_empty_ak, "No candidates found");
         
-        /* Añadir las de rescate y añadirlo a la llamada*/ //QS
+        /*********************
+         El nodo pide M + Rescate vecinos y pasa su slot(num nodito) a refine_
+        *********************/
+        /* Añadir las de rescate y añadirlo a la llamada*/
         std:: size_t const VecinosNodoNuevo = config_.connectivity + config_.Rescate;
         candidates_view_t top_view = 
                         refine_(metric,VecinosNodoNuevo, top, context, 
                             context.computed_distances_in_refines, static_cast<compressed_slot_t>(new_slot));
+        /*****************************/
         
         usearch_assert_m(top_view.size() || !require_non_empty_ak, "This would lead to isolated nodes");
 
@@ -4376,25 +4400,34 @@ class index_gt {
                     {context.measure(citerator_at(close_slot), citerator_at(successor_slot), metric), successor_slot});
 
             // Export the results:
-            close_header.clear(); //QS
+            close_header.clear();
+            /*********************
+             Aca le mandamos close_slot como SlotActual
+            *********************/
             candidates_view_t top_view = refine_(metric, connectivity_max, top_for_refine, context,
                                                  context.computed_distances_in_reverse_refines, 
                                                  close_slot , new_slot, value);
+            /*****************************/
             usearch_assert_m(top_view.size(), "This would lead to isolated nodes");
             for (std::size_t idx = 0; idx != top_view.size(); idx++)
                 close_header.push_back(top_view[idx].slot);
         }
     }
 
+    /*********************
+    Mandar los nodos al nivel 0
+    *********************/
     level_t choose_random_level_(std::default_random_engine& level_generator) const noexcept {
-        /* std::uniform_real_distribution<double> distribution(0.0, 1.0);
-        double r = -std::log(distribution(level_generator)) * pre_.inverse_log_connectivity;
-        return (level_t)r; */
-        return 0; // XD //QS
+        return 0; // XD
     }
+    /*****************************/
+
+    /*********************
+      KSampler: K nodos al azar se queda con el mas cercano
+    *********************/
     template<typename value_at, typename metric_at>
     compressed_slot_t KSampler(value_at&& Consulta, metric_at&& Metrica, std::size_t TotalNodos, context_t& Contexto)
-    const noexcept{ //QS
+    const noexcept{
         compressed_slot_t MejorNodo = 0;
         distance_t MejorDistancia = std::numeric_limits<distance_t>::max(); //Asi siempre reemplaza el nodo
         
@@ -4408,7 +4441,10 @@ class index_gt {
         }
         return MejorNodo;
         }
-    //QS
+    /*****************************/
+    /*********************
+     Desviacion estandar simple
+    *********************/
     double DesviacionStandar(top_candidates_t& Candidatos) const noexcept{
         std::size_t Cantidad = (std::min)(config_.connectivity , Candidatos.size());
         candidate_t* Datos = Candidatos.data(); //No tienen operador[] :/
@@ -4426,6 +4462,7 @@ class index_gt {
         }
         return std::sqrt(Varianza/Cantidad);
     }
+    /*****************************/
 
     struct candidates_range_t;
     class candidates_iterator_t {
@@ -4850,7 +4887,11 @@ class index_gt {
         metric_at&& metric,                                            //
         std::size_t needed, top_candidates_t& top, context_t& context, //
         std::size_t& refines_counter,
-        compressed_slot_t SlotActual, //QS                             //
+        /*********************
+         El nodo, tanto para ida para la vuelta
+        *********************/
+        compressed_slot_t SlotActual,
+        /*****************************/
         compressed_slot_t override_slot = ((std::numeric_limits<compressed_slot_t>::max))(),
         override_value_at override_value = {}) const noexcept {
 
@@ -4863,7 +4904,10 @@ class index_gt {
         // Sort before processing
         top.sort_ascending();
 
-        /* Poda hnsw normalito */ //QS
+        /*********************
+         Pasada 1: poda HNSW hasta needed - Rescate
+        *********************/
+        /* Poda hnsw normalito */
         std::size_t submitted_count = 1;
         std::size_t consumed_count = 1; /// Always equal or greater than `submitted_count
         
@@ -4890,11 +4934,15 @@ class index_gt {
             }
             consumed_count++;
         }
+        /*****************************/
         
 
         
 
-        /* Poda TauMNG-automatico */  //QS
+        /*********************
+         Pasada 2: Tau rescata las aristas hasta needed
+        *********************/
+        /* Poda TauMNG-automatico */
         double MargenTau = MargenNodos[SlotActual];
         
         std::sort(top_data + submitted_count, top_data + top_count);
@@ -4905,7 +4953,7 @@ class index_gt {
             std::size_t idx = 0;
 
             double const DistCandidato = std::sqrt(candidate.distance);
-            bool ReglaTau1 = DistCandidato <= MargenTau; // Paper : "Si es menor al margen, si o si lo consideras"
+            bool ReglaTau1 = DistCandidato <= MargenTau; // Paper!!! : "Si es menor al margen, si o si lo consideras"
             
             for(; !ReglaTau1 && idx < submitted_count;idx++){
                 distance_t inter_result_dist = inter_neighbor_distance_(
@@ -4923,6 +4971,7 @@ class index_gt {
             }
             consumed_count++;
         }
+        /*****************************/
         
         top.shrink(submitted_count);
         return {top_data, submitted_count};
