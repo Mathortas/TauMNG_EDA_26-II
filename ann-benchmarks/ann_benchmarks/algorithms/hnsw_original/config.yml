@@ -1,0 +1,15 @@
+# USearch -> HNSWOriginal (sin cambios, para comparar)
+# M (Conectividad) = 16 y efC (Candidatos prePoda) = 128
+float:
+  any:
+  - base_args: ['@metric']
+    constructor: HNSWOriginal
+    disabled: false
+    docker_tag: ann-benchmarks-usearch
+    module: ann_benchmarks.algorithms.hnsw_original
+    name: hnsw-original
+    run_groups:
+      M16:
+        arg_groups: [{M: 16, efC: 128}]
+        args: {}
+        query_args: [[50, 64, 100, 128, 200, 400]] #64 es el ef default de Usearch
